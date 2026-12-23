@@ -5033,8 +5033,21 @@ function renderModal(){
       var r3=el('div',{style:INROW2});r3.appendChild(field2('Date RDV',dateIn2));r3.appendChild(field2('Heure',heureIn2));box.appendChild(r3);
       var dateDemandeIn2=el('input',{type:'date',style:INS2+"margin-bottom:8px;",value:e2.dateDemande||'',onInput:function(ev){e2.dateDemande=ev.target.value;}});
       box.appendChild(field2('📤 Date envoi message',dateDemandeIn2));
-      var demIn2=el('input',{type:'text',style:INS2+"margin-bottom:8px;",value:e2.demarche||'',onInput:function(ev){e2.demarche=ev.target.value;}});
-      box.appendChild(field2('Démarche',demIn2));
+      /* Démarche : liste + « Autre » (texte libre), comme l'onglet Générer (23/12/2026) ; stockage modifié seulement si le champ est touché */
+      var demListe=S.demarches||[],demCur=demListe.find(function(d){return icsNorm(d.nom)===icsNorm(e2.demarche);});
+      var demSel2=el('select',{style:INS2+"margin-bottom:8px;",'aria-label':'Démarche',onChange:function(ev){
+        var v=ev.target.value;e2.demTouched=true;
+        if(v==='__autre__'){e2.selectedDemarche='__autre__';e2.demarche=demAutre2.value;demAutre2.style.display='';}
+        else if(v===''){e2.selectedDemarche='';e2.demarche='';demAutre2.style.display='none';}
+        else{var d=demListe.find(function(x){return String(x.id)===v;});e2.selectedDemarche=v;e2.demarche=d?d.nom:'';demAutre2.style.display='none';}
+      }});
+      demSel2.appendChild(el('option',{value:''},'— Aucune —'));
+      demListe.forEach(function(d){demSel2.appendChild(el('option',{value:String(d.id)},d.nom));});
+      demSel2.appendChild(el('option',{value:'__autre__'},'✏️ Autre…'));
+      demSel2.value=demCur?String(demCur.id):(e2.demarche?'__autre__':'');
+      var demAutre2=el('input',{type:'text',style:INS2+"margin-bottom:8px;",placeholder:'Préciser la démarche…',value:demCur?'':(e2.demarche||''),onInput:function(ev){e2.demTouched=true;e2.selectedDemarche='__autre__';e2.demarche=ev.target.value;}});
+      demAutre2.style.display=demSel2.value==='__autre__'?'':'none';
+      box.appendChild(field2('Démarche',demSel2));box.appendChild(demAutre2);
       var notesIn2=el('textarea',{style:INS2+"height:70px;resize:none;",placeholder:'Notes…',onInput:function(ev){e2.notes=ev.target.value;}});
       notesIn2.value=e2.notes||'';
       var notesWrap2=field2('Notes',notesIn2);
@@ -5052,7 +5065,9 @@ function renderModal(){
           var occ=S.history.find(function(h,i){return h!==t&&h.date===e2.date&&h.heure===e2.heure&&(h.commune===t.commune||!h.commune||!t.commune)&&FREE_AGAIN_STATUTS.indexOf(h.statut)===-1;});
           if(occ&&!confirm('⚠️ Créneau déjà pris le '+e2.date.split('-').reverse().join('/')+' à '+e2.heure+(occ.nom?' — '+[occ.civilite,occ.prenom,occ.nom].filter(Boolean).join(' '):'')+'\n\nEnregistrer quand même ?'))return;
         }
-        if(idx!==-1){Object.assign(S.history[idx],{civilite:e2.civilite,prenom:e2.prenom,nom:e2.nom,telephone:e2.telephone,demarche:e2.demarche,notes:e2.notes,date:e2.date,heure:e2.heure,dateDemande:e2.dateDemande});lsSet('ess-history',S.history);
+        if(idx!==-1){Object.assign(S.history[idx],{civilite:e2.civilite,prenom:e2.prenom,nom:e2.nom,telephone:e2.telephone,demarche:e2.demarche,notes:e2.notes,date:e2.date,heure:e2.heure,dateDemande:e2.dateDemande});
+          if(e2.demTouched)Object.assign(S.history[idx],{selectedDemarche:e2.selectedDemarche,demarcheAutre:e2.selectedDemarche==='__autre__'?e2.demarche:''});
+          lsSet('ess-history',S.history);
           /* un RDV déplacé doit ouvrir sa journée de destination, comme un RDV créé — sinon il
              s'affiche en journée « Orpheline » (trouvé le 08/10/2026, RDV déplacé au 18/11) */
           ensureDayOpen(S.history[idx].commune,S.history[idx].date);}
