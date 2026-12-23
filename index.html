@@ -2727,12 +2727,28 @@ function icsJours(text){
   });
   return r;
 }
-function finirImportICS(texte,jour){
-  var n=importICSText(texte,jour);
+/* Événements sans LOCATION, par jour : sans lieu, l'Agenda n'ouvre aucune journée et le RDV reste invisible (constaté le 23/12/2026). */
+function icsSansLieu(text){
+  var r={};
+  text.split('BEGIN:VEVENT').slice(1).forEach(function(ev){
+    var m=ev.match(/DTSTART[^:]*:(\d{8})/);if(!m)return;
+    if(/(^|[\r\n])LOCATION[^:\r\n]*:[^\r\n]*\S/.test(ev))return;
+    var d=m[1].slice(0,4)+'-'+m[1].slice(4,6)+'-'+m[1].slice(6,8);r[d]=(r[d]||0)+1;
+  });
+  return r;
+}
+/* Vrai si l'import peut partir : des événements retenus n'ont pas de lieu et aucun n'est choisi → on refuse, avec la raison. */
+function importerAvecLieu(ii){
+  var retenus=0;Object.keys(ii.sansLieu||{}).forEach(function(d){if(!ii.day||d===ii.day)retenus+=ii.sansLieu[d];});
+  if(retenus>0&&ii.lieux&&ii.lieux.length&&!ii.lieu){showToast('Choisissez le lieu des '+retenus+' événement(s) sans lieu : sans lieu, ils n\u2019apparaissent pas dans l\u2019Agenda.','warn');return false;}
+  return true;
+}
+function finirImportICS(texte,jour,lieu){
+  var n=importICSText(texte,jour,lieu);
   S.icsImport=null;S.modal=null;renderModal();renderAgenda();
   showToast(n>0?'✅ '+n+' RDV importés'+(jour?' (journée du '+jour.split('-').reverse().join('/')+')':''):'Aucun nouveau RDV trouvé');
 }
-function importICSText(text,onlyDay){
+function importICSText(text,onlyDay,lieuDefaut){
   var events=text.split('BEGIN:VEVENT').slice(1);
   var added=0;
   events.forEach(function(ev){
@@ -2744,7 +2760,7 @@ function importICSText(text,onlyDay){
     var heureStr=dtRaw.slice(9,11)+':'+dtRaw.slice(11,13);
     var summary=get('SUMMARY').replace(/\\,/g,',');
     var desc=(get('DESCRIPTION')||'').replace(/\\n/g,'\n');
-    var location=get('LOCATION');
+    var location=get('LOCATION')||lieuDefaut||'';   /* lieu choisi à l'import pour les événements qui n'en portent pas */
     /* éviter doublons */
     var dup=S.history.find(function(h){return h.date===dateStr&&h.heure===heureStr&&(h.commune===location||!location);});
     if(dup)return;
@@ -4774,8 +4790,17 @@ function renderModal(){
       iiJours.forEach(function(d){iiSel.appendChild(el('option',{value:d,selected:d===ii.day},d.split('-').reverse().join('/')+' ('+ii.jours[d]+' événement'+(ii.jours[d]>1?'s':'')+')'));});
       iiSel.addEventListener('change',function(){ii.day=this.value;});
       box.appendChild(iiSel);
+      var iiSL=Object.keys(ii.sansLieu||{}).reduce(function(t,d){return t+ii.sansLieu[d];},0);
+      if(iiSL&&ii.lieux&&ii.lieux.length){
+        box.appendChild(el('p',{style:"font-size:12.5px;color:var(--c-muted);margin:12px 0 6px;"},iiSL+' événement(s) du fichier n\u2019ont pas de lieu : choisissez celui des RDV, sinon ils n\u2019apparaissent pas dans l\u2019Agenda.'));
+        var iiLieu=el('select',{'aria-label':'Lieu des événements sans lieu',style:"width:100%;font-family:inherit;font-size:13px;padding:10px;border-radius:10px;border:1.5px solid var(--c-border-in);background:var(--c-card);color:var(--c-dim);box-sizing:border-box;"});
+        iiLieu.appendChild(el('option',{value:''},'— Choisir un lieu —'));
+        ii.lieux.forEach(function(n){iiLieu.appendChild(el('option',{value:n,selected:n===ii.lieu},n));});
+        iiLieu.addEventListener('change',function(){ii.lieu=this.value;});
+        box.appendChild(iiLieu);
+      }
       var iiAct=el('div',{style:"display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;"});
-      iiAct.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;border:none;background:oklch(0.5 0.16 266);color:#fff;font-weight:700;font-size:13px;padding:10px 16px;border-radius:12px;",onClick:function(){finirImportICS(ii.text,ii.day);}},'Importer'));
+      iiAct.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;border:none;background:oklch(0.5 0.16 266);color:#fff;font-weight:700;font-size:13px;padding:10px 16px;border-radius:12px;",onClick:function(){if(!importerAvecLieu(ii))return;finirImportICS(ii.text,ii.day,ii.lieu);}},'Importer'));
       iiAct.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;border:1px solid var(--c-border);background:var(--c-hover);color:var(--c-dim);font-weight:700;font-size:13px;padding:10px 16px;border-radius:12px;",onClick:function(){S.icsImport=null;renderModal();}},'Choisir un autre fichier'));
       box.appendChild(iiAct);
     } else {
@@ -4784,9 +4809,9 @@ function renderModal(){
       var f=e.target.files&&e.target.files[0];if(!f)return;
       var reader=new FileReader();
       reader.onload=function(ev){
-        var texte=ev.target.result,jours=icsJours(texte);
-        if(Object.keys(jours).length>1){S.icsImport={text:texte,jours:jours,day:''};renderModal();return;}   /* plusieurs jours : tout ou une journée */
-        finirImportICS(texte,'');
+        var texte=ev.target.result,jours=icsJours(texte),sl=icsSansLieu(texte),lieux=S.cmsList.map(function(c){return c.nom;}).filter(Boolean);
+        if(Object.keys(jours).length>1||(Object.keys(sl).length&&lieux.length)){S.icsImport={text:texte,jours:jours,sansLieu:sl,lieux:lieux,day:'',lieu:lieux.length===1?lieux[0]:''};renderModal();return;}   /* plusieurs jours, ou événements sans lieu : choisir */
+        finirImportICS(texte,'','');
       };
       reader.readAsText(f);
     });
