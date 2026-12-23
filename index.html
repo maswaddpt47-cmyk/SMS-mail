@@ -2718,7 +2718,21 @@ function exportICSDay(commune,dateStr){
   downloadICS(buildICS(rdvs),'permanence-'+safeCommune+'-'+dateStr+'.ics');
   showToast('✅ '+rdvs.length+' RDV exportés pour cette journée');
 }
-function importICSText(text){
+/* Jours présents dans un ICS (date → nombre d'événements), pour n'en importer qu'un (demande du 23/12/2026). */
+function icsJours(text){
+  var r={};
+  text.split('BEGIN:VEVENT').slice(1).forEach(function(ev){
+    var m=ev.match(/DTSTART[^:]*:(\d{8})/);if(!m)return;
+    var d=m[1].slice(0,4)+'-'+m[1].slice(4,6)+'-'+m[1].slice(6,8);r[d]=(r[d]||0)+1;
+  });
+  return r;
+}
+function finirImportICS(texte,jour){
+  var n=importICSText(texte,jour);
+  S.icsImport=null;S.modal=null;renderModal();renderAgenda();
+  showToast(n>0?'✅ '+n+' RDV importés'+(jour?' (journée du '+jour.split('-').reverse().join('/')+')':''):'Aucun nouveau RDV trouvé');
+}
+function importICSText(text,onlyDay){
   var events=text.split('BEGIN:VEVENT').slice(1);
   var added=0;
   events.forEach(function(ev){
@@ -2726,6 +2740,7 @@ function importICSText(text){
     var dtRaw=get('DTSTART');
     if(!dtRaw)return;
     var dateStr=dtRaw.slice(0,4)+'-'+dtRaw.slice(4,6)+'-'+dtRaw.slice(6,8);
+    if(onlyDay&&dateStr!==onlyDay)return;   /* import d'une seule journée choisie */
     var heureStr=dtRaw.slice(9,11)+':'+dtRaw.slice(11,13);
     var summary=get('SUMMARY').replace(/\\,/g,',');
     var desc=(get('DESCRIPTION')||'').replace(/\\n/g,'\n');
@@ -4659,7 +4674,7 @@ function renderModal(){
     /* Calendrier */
     box.appendChild(el('div',{style:"font-size:11px;font-weight:700;color:var(--c-muted);letter-spacing:.04em;margin-top:6px;"},'CALENDRIER'));
     box.appendChild(dataBtn('⬇️ Exporter ICS','oklch(0.94 0.06 155)','oklch(0.38 0.12 155)','1.5px solid oklch(0.7 0.1 155)',function(){closeModal();exportICS();}));
-    box.appendChild(dataBtn('⬆️ Importer ICS','oklch(0.94 0.06 38)','oklch(0.42 0.12 38)','1.5px solid oklch(0.7 0.1 38)',function(){S.modal='import-ics';renderModal();}));
+    box.appendChild(dataBtn('⬆️ Importer ICS','oklch(0.94 0.06 38)','oklch(0.42 0.12 38)','1.5px solid oklch(0.7 0.1 38)',function(){S.modal='import-ics';S.icsImport=null;renderModal();}));
     /* Local JSON */
     box.appendChild(el('div',{style:"font-size:11px;font-weight:700;color:var(--c-muted);letter-spacing:.04em;margin-top:6px;"},'FICHIER LOCAL'));
     box.appendChild(dataBtn('⬇️ Exporter JSON','oklch(0.5 0.16 266)','#fff','none',function(){closeModal();downloadExport();}));
@@ -4751,14 +4766,27 @@ function renderModal(){
   }
   else if(S.modal==='import-ics'){
     box.appendChild(header('⬆️ Importer un fichier ICS'));
+    if(S.icsImport){
+      var ii=S.icsImport,iiJours=Object.keys(ii.jours).sort(),iiTotal=iiJours.reduce(function(t,d){return t+ii.jours[d];},0);
+      box.appendChild(el('p',{style:"font-size:13px;color:var(--c-dim);margin:0 0 8px;"},'Le fichier contient '+iiTotal+' événement(s) sur '+iiJours.length+' jours. Que voulez-vous importer ?'));
+      var iiSel=el('select',{'aria-label':'Journée à importer',style:"width:100%;font-family:inherit;font-size:13px;padding:10px;border-radius:10px;border:1.5px solid var(--c-border-in);background:var(--c-card);color:var(--c-dim);box-sizing:border-box;"});
+      iiSel.appendChild(el('option',{value:''},'Tout le fichier ('+iiTotal+' événements)'));
+      iiJours.forEach(function(d){iiSel.appendChild(el('option',{value:d,selected:d===ii.day},d.split('-').reverse().join('/')+' ('+ii.jours[d]+' événement'+(ii.jours[d]>1?'s':'')+')'));});
+      iiSel.addEventListener('change',function(){ii.day=this.value;});
+      box.appendChild(iiSel);
+      var iiAct=el('div',{style:"display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;"});
+      iiAct.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;border:none;background:oklch(0.5 0.16 266);color:#fff;font-weight:700;font-size:13px;padding:10px 16px;border-radius:12px;",onClick:function(){finirImportICS(ii.text,ii.day);}},'Importer'));
+      iiAct.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;border:1px solid var(--c-border);background:var(--c-hover);color:var(--c-dim);font-weight:700;font-size:13px;padding:10px 16px;border-radius:12px;",onClick:function(){S.icsImport=null;renderModal();}},'Choisir un autre fichier'));
+      box.appendChild(iiAct);
+    } else {
     var icsFile=el('input',{type:'file',accept:'.ics,text/calendar',style:"display:none;"});
     icsFile.addEventListener('change',function(e){
       var f=e.target.files&&e.target.files[0];if(!f)return;
       var reader=new FileReader();
       reader.onload=function(ev){
-        var n=importICSText(ev.target.result);
-        S.modal=null;renderModal();renderAgenda();
-        showToast(n>0?'✅ '+n+' RDV importés':'Aucun nouveau RDV trouvé');
+        var texte=ev.target.result,jours=icsJours(texte);
+        if(Object.keys(jours).length>1){S.icsImport={text:texte,jours:jours,day:''};renderModal();return;}   /* plusieurs jours : tout ou une journée */
+        finirImportICS(texte,'');
       };
       reader.readAsText(f);
     });
@@ -4767,6 +4795,7 @@ function renderModal(){
     box.appendChild(lbl);
     box.appendChild(el('div',{style:"font-size:11.5px;color:var(--c-muted);margin-top:10px;line-height:1.6;"},"Les événements déjà présents dans l'historique ne seront pas dupliqués."));
     box.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;margin-top:10px;border:1px solid var(--c-border);background:var(--c-hover);color:var(--c-dim);font-weight:700;font-size:13px;padding:10px;border-radius:12px;",onClick:function(){S.modal=null;renderModal();}},'Fermer'));
+    }
   }
   else if(S.modal==='agenda-new'){
     var an=S.agendaNew||{};
