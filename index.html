@@ -2749,6 +2749,48 @@ function finirImportICS(texte,jour,lieu){
   S.icsImport=null;S.modal=null;renderModal();renderAgenda();
   showToast(n>0?'✅ '+n+' RDV importés'+(jour?' (journée du '+jour.split('-').reverse().join('/')+')':''):'Aucun nouveau RDV trouvé');
 }
+/* Champ « Démarche » avec suggestions à la frappe, même principe que l'onglet Générer (23/12/2026) : recherche dans les démarches, choix dans la liste,
+   « ✏️ Autre (saisie libre) » ouvre un champ texte. st = fiche en cours de modification (demarche, selectedDemarche, demTouched) ; le stockage n'est écrit que si demTouched. */
+function demarcheCombo(st,inputStyle,inputId){
+  var liste=S.demarches||[],autreMode=false;
+  var cur=liste.find(function(d){return icsNorm(d.nom)===icsNorm(st.demarche);});
+  if(!cur&&st.demarche)autreMode=true;
+  function etiquette(){return autreMode?'✏️ Autre…':(st.demarche||'');}
+  var racine=el('div'),wrap=el('div',{style:'position:relative;'});
+  var inp=el('input',{type:'text',id:inputId||'',autocomplete:'off','aria-label':'Démarche',placeholder:'🔍 Rechercher une démarche…',style:(inputStyle||'')+'padding-right:34px;',value:etiquette()});
+  var dd=el('div',{style:'display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:120;background:var(--c-card);border:1.5px solid oklch(0.78 0.1 266);border-radius:13px;box-shadow:0 8px 24px oklch(0.3 0.08 266 / .18);max-height:260px;overflow-y:auto;text-align:left;'});
+  var clear=el('button',{type:'button','aria-label':'Effacer la démarche',style:'position:absolute;right:8px;top:50%;transform:translateY(-50%);cursor:pointer;font-family:inherit;border:none;background:none;font-size:16px;color:var(--c-muted);padding:4px;line-height:1;display:'+(etiquette()?'flex':'none')+';align-items:center;width:auto;min-height:0;'},'✕');
+  var autreBox=el('div',{style:'margin-top:8px;display:'+(autreMode?'block':'none')+';'});
+  var autreIn=el('input',{type:'text','aria-label':'Préciser la démarche',placeholder:'Préciser la démarche…',style:inputStyle||'',value:autreMode?st.demarche:''});
+  autreIn.addEventListener('input',function(){st.demTouched=true;st.selectedDemarche='__autre__';st.demarche=autreIn.value;});
+  autreBox.appendChild(autreIn);
+  function fermer(){dd.style.display='none';}
+  function choisir(d){st.demTouched=true;autreMode=false;st.selectedDemarche=String(d.id);st.demarche=d.nom;inp.value=d.nom;autreBox.style.display='none';clear.style.display='flex';fermer();}
+  function choisirAutre(){st.demTouched=true;autreMode=true;st.selectedDemarche='__autre__';st.demarche=autreIn.value;inp.value='✏️ Autre…';autreBox.style.display='block';clear.style.display='flex';fermer();autreIn.focus();}
+  clear.addEventListener('click',function(e){e.stopPropagation();st.demTouched=true;autreMode=false;st.selectedDemarche='';st.demarche='';inp.value='';autreIn.value='';autreBox.style.display='none';clear.style.display='none';fermer();});
+  function ligne(txt,style,fn){
+    var it=el('div',{style:'padding:9px 13px;cursor:pointer;font-size:13px;font-weight:600;'+(style||'')},txt);
+    it.addEventListener('mousedown',function(e){e.preventDefault();});
+    it.addEventListener('click',fn);
+    it.addEventListener('mouseenter',function(){it.style.background='oklch(0.94 0.04 266)';});
+    it.addEventListener('mouseleave',function(){it.style.background='';});
+    dd.appendChild(it);
+  }
+  function construire(q){
+    dd.innerHTML='';var n=icsNorm(q);
+    var f=n?liste.filter(function(d){return icsNorm(d.nom).indexOf(n)!==-1||icsNorm(d.theme).indexOf(n)!==-1;}):liste.slice();
+    f.sort(function(a,b){return a.nom.localeCompare(b.nom,'fr',{sensitivity:'base'});});
+    f.forEach(function(d){ligne(d.nom,'border-bottom:1px solid oklch(0.94 0.01 256);',function(){choisir(d);});});
+    if(!f.length)dd.appendChild(el('div',{style:'padding:9px 13px;font-size:12px;color:var(--c-muted);'},'Aucune démarche ne correspond.'));
+    ligne('✏️ Autre (saisie libre)','color:oklch(0.5 0.1 266);border-top:1.5px solid var(--c-border);',choisirAutre);
+  }
+  inp.addEventListener('focus',function(){construire('');dd.style.display='block';});
+  inp.addEventListener('click',function(){if(dd.style.display==='none'){construire('');dd.style.display='block';}});   /* champ déjà actif : un second toucher rouvre la liste */
+  inp.addEventListener('input',function(){construire(inp.value);dd.style.display='block';});
+  inp.addEventListener('blur',function(){setTimeout(function(){fermer();inp.value=etiquette();},150);});
+  wrap.appendChild(inp);wrap.appendChild(clear);wrap.appendChild(dd);racine.appendChild(wrap);racine.appendChild(autreBox);
+  return racine;
+}
 /* Lecture d'un événement ICS vers une fiche (23/12/2026, demande de l'utilisateur) : « NOM Prénom » scindé, téléphone et démarche lus dans la
    description, téléphone absent repris de l'historique seulement si UN SEUL numéro est connu pour ce nom exact. Rien n'est deviné en cas de doute. */
 function icsNorm(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
@@ -5033,21 +5075,8 @@ function renderModal(){
       var r3=el('div',{style:INROW2});r3.appendChild(field2('Date RDV',dateIn2));r3.appendChild(field2('Heure',heureIn2));box.appendChild(r3);
       var dateDemandeIn2=el('input',{type:'date',style:INS2+"margin-bottom:8px;",value:e2.dateDemande||'',onInput:function(ev){e2.dateDemande=ev.target.value;}});
       box.appendChild(field2('📤 Date envoi message',dateDemandeIn2));
-      /* Démarche : liste + « Autre » (texte libre), comme l'onglet Générer (23/12/2026) ; stockage modifié seulement si le champ est touché */
-      var demListe=S.demarches||[],demCur=demListe.find(function(d){return icsNorm(d.nom)===icsNorm(e2.demarche);});
-      var demSel2=el('select',{style:INS2+"margin-bottom:8px;",'aria-label':'Démarche',onChange:function(ev){
-        var v=ev.target.value;e2.demTouched=true;
-        if(v==='__autre__'){e2.selectedDemarche='__autre__';e2.demarche=demAutre2.value;demAutre2.style.display='';}
-        else if(v===''){e2.selectedDemarche='';e2.demarche='';demAutre2.style.display='none';}
-        else{var d=demListe.find(function(x){return String(x.id)===v;});e2.selectedDemarche=v;e2.demarche=d?d.nom:'';demAutre2.style.display='none';}
-      }});
-      demSel2.appendChild(el('option',{value:''},'— Aucune —'));
-      demListe.forEach(function(d){demSel2.appendChild(el('option',{value:String(d.id)},d.nom));});
-      demSel2.appendChild(el('option',{value:'__autre__'},'✏️ Autre…'));
-      demSel2.value=demCur?String(demCur.id):(e2.demarche?'__autre__':'');
-      var demAutre2=el('input',{type:'text',style:INS2+"margin-bottom:8px;",placeholder:'Préciser la démarche…',value:demCur?'':(e2.demarche||''),onInput:function(ev){e2.demTouched=true;e2.selectedDemarche='__autre__';e2.demarche=ev.target.value;}});
-      demAutre2.style.display=demSel2.value==='__autre__'?'':'none';
-      box.appendChild(field2('Démarche',demSel2));box.appendChild(demAutre2);
+      /* Démarche : saisie avec suggestions, comme l'onglet Générer (23/12/2026) ; stockage écrit seulement si le champ est touché */
+      box.appendChild(field2('Démarche',demarcheCombo(e2,INS2+"margin-bottom:8px;",'edit-demarche')));
       var notesIn2=el('textarea',{style:INS2+"height:70px;resize:none;",placeholder:'Notes…',onInput:function(ev){e2.notes=ev.target.value;}});
       notesIn2.value=e2.notes||'';
       var notesWrap2=field2('Notes',notesIn2);
