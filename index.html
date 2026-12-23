@@ -2806,9 +2806,16 @@ function icsTelephone(desc){
   return m?m[0].replace(/[\s.\-]/g,'').replace(/^(\+33|0033)/,'0'):'';
 }
 function icsDemarche(desc){
+  /* Rapprochement avec la liste des démarches (23/12/2026), du plus sûr au plus large ; à chaque étape, UN SEUL candidat sinon on passe à la suite, puis vide.
+     1 nom identique ; 2 nom identique hors parenthèses finales ; 3 le nom commence par le libellé ; 4 le nom contient le libellé (6 caractères au moins). */
   var l=icsNorm(String(desc||'').split(/\r?\n/)[0]);if(!l)return '';
-  var d=(S.demarches||[]).find(function(x){return icsNorm(x.nom)===l;});
-  return d?d.nom:'';
+  var liste=S.demarches||[];
+  function unique(test){var c=liste.filter(function(d){return test(icsNorm(d.nom));});return c.length===1?c[0].nom:'';}
+  var r=unique(function(n){return n===l;});if(r)return r;
+  r=unique(function(n){return n.replace(/\s*\([^)]*\)\s*$/,'').trim()===l;});if(r)return r;
+  if(l.length<6)return '';
+  r=unique(function(n){return n.indexOf(l)===0;});if(r)return r;
+  return unique(function(n){return n.indexOf(l)!==-1;});
 }
 function icsIdentite(summary,desc){
   var id=icsSplitNom(summary),tel=icsTelephone(desc),hist=S.history.filter(function(h){return h.msgType!=='indispo'&&h.nom;});
