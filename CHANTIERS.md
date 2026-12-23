@@ -9,6 +9,8 @@ n'est plus mis à jour à chaque avancée (il n'y en a plus) ; il reste comme
 
 **Exception au gel (23/12/2026), à la demande expresse de l'utilisateur** : import ICS de l'Agenda avec choix d'une seule journée, porté depuis `sms-mail-multi` (`13e9571`) pour qu'il puisse le tester en congé. Aucun autre portage.
 
+**Suite (23/12/2026)** : `getSlots` ne reconnaissait pas le type `rdv` des imports ICS (déjà géré dans `sms-mail-multi`) : un RDV importé était compté mais n'occupait aucun créneau de la grille ; une ligne alignée sur `multi`.
+
 Carnet de reprise : ce qu'une session sans historique doit savoir pour
 continuer. Mis à jour à chaque avancée, pas en fin de session. Une tâche
 terminée **sort** de ce fichier (son récit est dans `git log`) ; seul ce qui

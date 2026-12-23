@@ -960,7 +960,8 @@ function getSlots(commune,dateStr,permOverride){
       var sansAppels=activeMatches.filter(function(x){return x.msgType==='sans_appel';});
       var relances=activeMatches.filter(function(x){return x.msgType==='relance';});
       var indispos=activeMatches.filter(function(x){return x.msgType==='indispo';});
-      taken=confirmations[0]||propositions[0]||sansAppels[0]||relances[0]||indispos[0]||null;
+      /* Les imports ICS utilisent « rdv » : ils occupent aussi leur créneau (déjà le cas dans sms-mail-multi ; sans cela un RDV importé était compté mais invisible dans la grille, constaté le 23/12/2026). */
+      taken=confirmations[0]||propositions[0]||sansAppels[0]||relances[0]||indispos[0]||activeMatches[0]||null;
       multiPropo=confirmations.length===0&&propositions.length>1;
     } else {
       /* tous libérés : pas de notion de « plus engagé » entre plusieurs usagers différents
