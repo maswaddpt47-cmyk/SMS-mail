@@ -2749,10 +2749,42 @@ function finirImportICS(texte,jour,lieu){
   S.icsImport=null;S.modal=null;renderModal();renderAgenda();
   showToast(n>0?'✅ '+n+' RDV importés'+(jour?' (journée du '+jour.split('-').reverse().join('/')+')':''):'Aucun nouveau RDV trouvé');
 }
+/* Lecture d'un événement ICS vers une fiche (23/12/2026, demande de l'utilisateur) : « NOM Prénom » scindé, téléphone et démarche lus dans la
+   description, téléphone absent repris de l'historique seulement si UN SEUL numéro est connu pour ce nom exact. Rien n'est deviné en cas de doute. */
+function icsNorm(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
+function icsSplitNom(summary){
+  var t=String(summary||'').trim().split(/\s+/),i=0;
+  function maj(w){return /[A-Za-z\u00C0-\u00FF]/.test(w)&&w===w.toUpperCase()&&w!==w.toLowerCase();}
+  while(i<t.length&&maj(t[i]))i++;
+  if(i===0||i===t.length)return {nom:String(summary||'').trim(),prenom:''};
+  return {nom:t.slice(0,i).join(' '),prenom:t.slice(i).join(' ')};
+}
+function icsTelephone(desc){
+  var m=String(desc||'').match(/(?:\+33|0033|0)[\s.\-]?[1-9](?:[\s.\-]?\d{2}){4}/);
+  return m?m[0].replace(/[\s.\-]/g,'').replace(/^(\+33|0033)/,'0'):'';
+}
+function icsDemarche(desc){
+  var l=icsNorm(String(desc||'').split(/\r?\n/)[0]);if(!l)return '';
+  var d=(S.demarches||[]).find(function(x){return icsNorm(x.nom)===l;});
+  return d?d.nom:'';
+}
+function icsIdentite(summary,desc){
+  var id=icsSplitNom(summary),tel=icsTelephone(desc),hist=S.history.filter(function(h){return h.msgType!=='indispo'&&h.nom;});
+  if(!id.prenom){var m=hist.find(function(h){return h.prenom&&icsNorm(h.nom+' '+h.prenom)===icsNorm(summary);});if(m){id.nom=m.nom;id.prenom=m.prenom;}}
+  if(!tel){
+    var tels=[];hist.forEach(function(h){
+      if(!h.telephone||icsNorm(h.nom)!==icsNorm(id.nom)||icsNorm(h.prenom)!==icsNorm(id.prenom))return;
+      var n=String(h.telephone).replace(/[\s.\-]/g,'');if(tels.indexOf(n)===-1)tels.push(n);
+    });
+    if(tels.length===1)tel=tels[0];
+  }
+  return {nom:id.nom,prenom:id.prenom,telephone:tel,demarche:icsDemarche(desc)};
+}
 function importICSText(text,onlyDay,lieuDefaut){
   var events=text.split('BEGIN:VEVENT').slice(1);
   var added=0;
   events.forEach(function(ev){
+    ev=ev.replace(/\r?\n[ \t]/g,'');   /* lignes repliées de l'ICS (RFC 5545) : sans cela un e-mail ou un numéro coupé était tronqué */
     var get=function(k){var m=ev.match(new RegExp(k+'[^:]*:([^\\r\\n]+)'));return m?m[1].trim():'';};
     var dtRaw=get('DTSTART');
     if(!dtRaw)return;
@@ -2761,11 +2793,12 @@ function importICSText(text,onlyDay,lieuDefaut){
     var heureStr=dtRaw.slice(9,11)+':'+dtRaw.slice(11,13);
     var summary=get('SUMMARY').replace(/\\,/g,',');
     var desc=(get('DESCRIPTION')||'').replace(/\\n/g,'\n');
+    var ident=icsIdentite(summary,desc);
     var location=get('LOCATION')||lieuDefaut||'';   /* lieu choisi à l'import pour les événements qui n'en portent pas */
     /* éviter doublons */
     var dup=S.history.find(function(h){return h.date===dateStr&&h.heure===heureStr&&(h.commune===location||!location);});
     if(dup)return;
-    addHistory({channel:'sms',msgType:'rdv',body:'',subject:'',civilite:'',prenom:'',nom:summary,telephone:'',demarche:'',commune:location,selectedCMS:'',date:dateStr,heure:heureStr,notes:desc,ts:new Date().toLocaleString('fr-FR')});
+    addHistory({channel:'sms',msgType:'rdv',body:'',subject:'',civilite:'',prenom:ident.prenom,nom:ident.nom,telephone:ident.telephone,demarche:ident.demarche,commune:location,selectedCMS:'',date:dateStr,heure:heureStr,notes:desc,ts:new Date().toLocaleString('fr-FR')});
     added++;
   });
   return added;
@@ -4819,7 +4852,7 @@ function renderModal(){
     var lbl=el('label',{style:"display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-family:inherit;background:oklch(0.94 0.06 38);color:oklch(0.42 0.12 38);font-weight:700;font-size:13.5px;padding:14px;border-radius:12px;border:1.5px dashed oklch(0.7 0.1 38);"},'📂 Choisir un fichier .ICS');
     lbl.appendChild(icsFile);
     box.appendChild(lbl);
-    box.appendChild(el('div',{style:"font-size:11.5px;color:var(--c-muted);margin-top:10px;line-height:1.6;"},"Les événements déjà présents dans l'historique ne seront pas dupliqués."));
+    box.appendChild(el('div',{style:"font-size:11.5px;color:var(--c-muted);margin-top:10px;line-height:1.6;"},"Les événements déjà présents dans l'historique ne seront pas dupliqués. Nom, prénom, téléphone et démarche sont lus dans le fichier ; un téléphone absent est repris de l'historique si un seul numéro est connu pour ce nom."));
     box.appendChild(el('button',{class:'gx-press',style:"cursor:pointer;font-family:inherit;margin-top:10px;border:1px solid var(--c-border);background:var(--c-hover);color:var(--c-dim);font-weight:700;font-size:13px;padding:10px;border-radius:12px;",onClick:function(){S.modal=null;renderModal();}},'Fermer'));
     }
   }

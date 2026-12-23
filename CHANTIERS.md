@@ -9,6 +9,8 @@ n'est plus mis à jour à chaque avancée (il n'y en a plus) ; il reste comme
 
 **Exception au gel (23/12/2026), à la demande expresse de l'utilisateur** : import ICS de l'Agenda avec choix d'une seule journée, porté depuis `sms-mail-multi` (`13e9571`) pour qu'il puisse le tester en congé. Aucun autre portage.
 
+**Import ICS de l'Agenda (23/12/2026, suite)** : à l'import, « NOM Prénom » est scindé (mots en majuscules en tête = nom, le reste = prénom ; doute = tout dans le nom), le téléphone (format français) et la démarche (ligne 1, si elle correspond à une démarche existante) sont lus dans la description, les lignes repliées de l'ICS sont recollées (un e-mail ou un numéro coupé était tronqué) ; téléphone absent : repris de l'historique seulement si UN SEUL numéro est connu pour ce nom exact, sinon vide. L'e-mail reste dans les Notes (pas de champ). Harnais Node fictif (7 cas, mutation `>=1` détectée), syntaxe ; non vu à l'écran. Calcul/chiffre affiché : aucun, donc pas de bloc AGORA.
+
 **Suite (23/12/2026)** : `getSlots` ne reconnaissait pas le type `rdv` des imports ICS (déjà géré dans `sms-mail-multi`) : un RDV importé était compté mais n'occupait aucun créneau de la grille ; une ligne alignée sur `multi`.
 
 Carnet de reprise : ce qu'une session sans historique doit savoir pour
